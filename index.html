@@ -281,6 +281,118 @@ body {
 
 
 /* =========================
+   CODE D'ACCÈS 401
+   ========================= */
+.access-gate {
+  position: fixed;
+  inset: 0;
+  z-index: 5000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 25px;
+  background: #efe6d5;
+}
+.access-gate-card {
+  width: min(90vw, 440px);
+  background: #fffaf1;
+  border-radius: 28px;
+  padding: 40px 30px;
+  text-align: center;
+  box-shadow: 0 20px 60px rgba(60,45,25,.12);
+}
+.access-gate-title {
+  font-family: Georgia, serif;
+  font-style: italic;
+  font-size: 28px;
+  margin-bottom: 12px;
+}
+.access-gate-text {
+  color: #786f63;
+  font-size: 14px;
+  margin-bottom: 24px;
+}
+.access-code-boxes {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+}
+.access-code-box {
+  width: 58px !important;
+  height: 58px !important;
+  padding: 0 !important;
+  border: 2px solid #D8C8AE !important;
+  border-radius: 12px !important;
+  background: #fff !important;
+  color: #27231e !important;
+  font-family: Arial, sans-serif !important;
+  font-size: 26px !important;
+  font-weight: bold !important;
+  text-align: center !important;
+  outline: none !important;
+}
+.access-code-box:focus {
+  border-color: #8B3A3A !important;
+  box-shadow: 0 0 0 3px rgba(139,58,58,.12) !important;
+}
+.access-code-validate {
+  width: auto !important;
+  margin-top: 18px;
+  background: #27231e !important;
+  color: white !important;
+}
+.access-code-validate:hover {
+  background: #fff !important;
+  color: #27231e !important;
+  border: 2px solid #27231e !important;
+}
+.access-code-message {
+  min-height: 22px;
+  margin-top: 14px;
+  color: #786f63;
+  font-size: 14px;
+}
+.access-code-message.bad {
+  color: #8B3A3A;
+}
+.access-code-message.ok {
+  color: #3f7355;
+}
+.access-code-retry-text {
+  display: none;
+  margin-top: 18px;
+  color: #786f63;
+  font-family: Georgia, serif;
+  font-style: italic;
+}
+.access-code-retry {
+  display: none !important;
+  width: 42px !important;
+  height: 42px !important;
+  margin: 12px auto 0;
+  padding: 0 !important;
+  border-radius: 50% !important;
+  background: #27231e !important;
+  color: white !important;
+  font-size: 25px !important;
+  line-height: 1 !important;
+}
+.access-code-retry.show {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+}
+@media (max-width:600px) {
+  .access-gate-card {
+    padding: 35px 22px;
+  }
+  .access-code-box {
+    width: 54px !important;
+    height: 54px !important;
+  }
+}
+
+/* =========================
    PAGE FINALE
 ========================= */
 
@@ -743,10 +855,43 @@ style="position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index
   <source src="musique.mp3" type="audio/mpeg">
 </audio>
 
+<audio id="ringMusic" src="ring.mp3" preload="auto" loop></audio>
+
 
 <!-- =========================
      ÉCRAN ENVELOPPE
 ========================= -->
+
+<div id="accessGate" class="access-gate" aria-live="polite">
+  <div class="access-gate-card">
+    <div class="access-gate-title">Code d'accès</div>
+    <div class="access-gate-text">Entre le code à 3 chiffres pour continuer</div>
+
+    <div class="access-code-boxes">
+      <input id="accessCode1" class="access-code-box" type="text"
+             inputmode="numeric" maxlength="1" autocomplete="one-time-code"
+             aria-label="Premier chiffre">
+      <input id="accessCode2" class="access-code-box" type="text"
+             inputmode="numeric" maxlength="1" autocomplete="off"
+             aria-label="Deuxième chiffre">
+      <input id="accessCode3" class="access-code-box" type="text"
+             inputmode="numeric" maxlength="1" autocomplete="off"
+             aria-label="Troisième chiffre">
+    </div>
+
+    <button type="button" id="accessCodeValidate" class="access-code-validate">
+      Valider
+    </button>
+
+    <div id="accessCodeMessage" class="access-code-message"></div>
+
+    <div id="accessCodeRetryText" class="access-code-retry-text">
+      Recommence tout depuis le début…
+    </div>
+    <button type="button" id="accessCodeRetry" class="access-code-retry"
+            aria-label="Recommencer" title="Recommencer">↻</button>
+  </div>
+</div>
 
 <div id="envelopeScreen">
 
@@ -947,6 +1092,133 @@ style="position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index
 </script>
 
 <script>
+
+/* =========================
+   CODE D'ACCÈS 401
+========================= */
+(function () {
+  const gate = document.getElementById("accessGate");
+  const inputs = [
+    document.getElementById("accessCode1"),
+    document.getElementById("accessCode2"),
+    document.getElementById("accessCode3")
+  ];
+  const validate = document.getElementById("accessCodeValidate");
+  const message = document.getElementById("accessCodeMessage");
+  const retryText = document.getElementById("accessCodeRetryText");
+  const retry = document.getElementById("accessCodeRetry");
+  const ring = document.getElementById("ringMusic");
+
+  async function sha256(text) {
+    const data = new TextEncoder().encode(text);
+    const buffer = await crypto.subtle.digest("SHA-256", data);
+    return Array.from(new Uint8Array(buffer))
+      .map(b => b.toString(16).padStart(2, "0"))
+      .join("");
+  }
+
+  inputs.forEach((input, index) => {
+    input.addEventListener("input", function () {
+      const value = this.value.replace(/\D/g, "");
+
+      if (value.length > 1) {
+        const digits = value.slice(0, 3);
+        digits.split("").forEach((digit, offset) => {
+          if (inputs[index + offset]) inputs[index + offset].value = digit;
+        });
+        inputs[Math.min(index + digits.length, 2)].focus();
+        return;
+      }
+
+      this.value = value.slice(0, 1);
+      if (this.value && index < 2) inputs[index + 1].focus();
+    });
+
+    input.addEventListener("keydown", function (e) {
+      if (e.key === "Backspace" && !this.value && index > 0) {
+        e.preventDefault();
+        inputs[index - 1].focus();
+      }
+
+      if (e.key === "ArrowLeft" && index > 0) {
+        e.preventDefault();
+        inputs[index - 1].focus();
+      }
+
+      if (e.key === "ArrowRight" && index < 2) {
+        e.preventDefault();
+        inputs[index + 1].focus();
+      }
+
+      if (e.key === "Enter") {
+        e.preventDefault();
+        validate.click();
+      }
+    });
+
+    input.addEventListener("paste", function (e) {
+      e.preventDefault();
+
+      const pasted = (e.clipboardData || window.clipboardData)
+        .getData("text")
+        .replace(/\D/g, "")
+        .slice(0, 3);
+
+      pasted.split("").forEach((digit, i) => {
+        if (inputs[i]) inputs[i].value = digit;
+      });
+
+      if (pasted.length === 3) {
+        validate.focus();
+      } else if (pasted.length) {
+        inputs[pasted.length].focus();
+      }
+    });
+  });
+
+  validate.addEventListener("click", async function () {
+    const code = inputs.map(input => input.value).join("");
+
+    if (code.length !== 3) {
+      message.textContent = "Code incomplet.";
+      message.className = "access-code-message bad";
+      return;
+    }
+
+    validate.disabled = true;
+    message.textContent = "Vérification…";
+    message.className = "access-code-message";
+
+    const hash = await sha256(code);
+
+    if (hash === "dcaadad1cfce437735b81ab025f776e5857e48558c47f6960e6a5f2595664a85") {
+      message.textContent = "Code accepté ✓";
+      message.className = "access-code-message ok";
+
+      ring.currentTime = 0;
+      ring.play().catch(() => {});
+
+      setTimeout(() => {
+        gate.remove();
+      }, 450);
+    } else {
+      message.textContent = "Code incorrect.";
+      message.className = "access-code-message bad";
+      retryText.style.display = "block";
+      retry.classList.add("show");
+      validate.disabled = false;
+
+      inputs.forEach(input => input.value = "");
+      inputs[0].focus();
+    }
+  });
+
+  retry.addEventListener("click", function () {
+    window.location.href = "https://annniversaire.github.io/QuizA/";
+  });
+
+  inputs[0].focus();
+})();
 
 
 /* =========================
@@ -1381,6 +1653,12 @@ window.addEventListener("resize", () => {
 envelope.addEventListener(
   "click",
   function () {
+
+    const ring = document.getElementById("ringMusic");
+    if (ring) {
+      ring.pause();
+      ring.currentTime = 0;
+    }
 
 
     /*
